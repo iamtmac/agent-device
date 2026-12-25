@@ -6,6 +6,7 @@ import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.view.InputDevice;
@@ -16,6 +17,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import org.json.JSONObject;
 
@@ -42,6 +44,8 @@ final class AutomationCommandHandler {
             screenshot(result, automation, context);
           } else if ("focus".equals(action)) {
             focus(result, automation);
+          } else if ("window-displays".equals(action)) {
+            windowDisplays(result, automation);
           } else {
             input(automation, new JSONObject(new String(Base64.decode(payload, Base64.DEFAULT), StandardCharsets.UTF_8)), dispatch);
           }
@@ -403,6 +407,23 @@ final class AutomationCommandHandler {
         ScreenshotDisplay.whenBothAgree(rotationBefore, ScreenshotDisplay.rotation(displays));
     if (rotation != ScreenshotDisplay.UNKNOWN) {
       result.putString("displayRotation", Integer.toString(rotation));
+    }
+  }
+
+  private static void windowDisplays(Bundle result, UiAutomation automation) throws IOException {
+    ParcelFileDescriptor pipe = automation.executeShellCommand("dumpsys window displays");
+    if (pipe == null) throw new IOException("Window display dump unavailable");
+    try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(pipe)) {
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+      byte[] buffer = new byte[8192];
+      int count;
+      while ((count = input.read(buffer)) != -1) {
+        if (bytes.size() + count > 1024 * 1024) {
+          throw new IOException("Window display dump exceeded its limit");
+        }
+        bytes.write(buffer, 0, count);
+      }
+      result.putString("payloadBase64", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP));
     }
   }
 
