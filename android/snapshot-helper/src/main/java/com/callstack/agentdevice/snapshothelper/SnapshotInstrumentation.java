@@ -201,7 +201,8 @@ public final class SnapshotInstrumentation extends Instrumentation {
       ready.putString("sessionSecret", SessionPeerPolicy.hex(secret));
       ready.putString(
           "sessionCommands",
-          "input,screenshot,focus,window-displays,snapshot-immediate,snapshot-short-idle"
+          "input,screenshot,focus,snapshot-immediate,snapshot-short-idle"
+              + (android.os.Build.VERSION.SDK_INT >= 30 ? ",window-displays" : "")
               + (android.os.Build.VERSION.SDK_INT >= 31 ? ",app" : ""));
       sendStatus(2, ready);
 

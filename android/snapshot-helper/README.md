@@ -181,9 +181,11 @@ another frame. The session keeps serving the next connection:
 - `snapshot-short-idle <requestId>` — capture with at most a 100 ms idle wait, capped by the session's configured timeout
 - `input <requestId> <payloadBase64>` — inject a tap, key, or point-targeted text replacement
 - `focus <requestId>` — read the focused window type and root package after clearing the accessibility cache
-- `window-displays <requestId>` — run `dumpsys window displays` afresh and return stdout in
-  `payloadBase64`. The helper rejects dumps over 1 MiB. If the dump lacks a focused window
-  or the focused activity cannot be matched to the top activity, the host keeps its adb read.
+- `window-displays <requestId>` (API 30+) — run `dumpsys window displays` afresh and return
+  stdout in `payloadBase64`. A missing pipe or a dump over 1 MiB returns
+  `windowDisplaysUnavailable=true` and keeps the session open. The host waits up to 2 s
+  within the observation budget. If the helper read fails, lacks a focused window, or cannot
+  match the focused activity to the top activity, the host reads via adb if time remains.
 - `screenshot <requestId>` — return a PNG of the default display in the `payloadBase64` header,
   with the number of logical displays the helper can see in `displayCount` and the default
   display's logical `Surface.ROTATION_*` index in `displayRotation`. `displayRotation` is omitted
