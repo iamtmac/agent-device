@@ -1,9 +1,6 @@
 import { AppError, type ReasonTable } from '@agent-device/kernel/errors';
 import type { DeviceInfo } from '@agent-device/kernel/device';
-import {
-  getLiveAndroidSnapshotHelperSession,
-  stopAndroidSnapshotHelperSession,
-} from './snapshot-helper-session-lifecycle.ts';
+import { getLiveAndroidSnapshotHelperSession } from './snapshot-helper-session-lifecycle.ts';
 import { emitDiagnostic, getDiagnosticsMeta } from '@agent-device/host-kit/diagnostics';
 import type { Deadline } from '@agent-device/host-kit/retry';
 import { getRequestDeadlineMs } from '@agent-device/host-kit/request';
@@ -11,7 +8,10 @@ import {
   bindAndroidHelperRoute,
   getAndroidSnapshotHelperSessionDeviceKey,
 } from './snapshot-helper-retirement.ts';
-import { runAndroidSnapshotHelperSessionTouchCommand } from './snapshot-helper-session.ts';
+import {
+  runAndroidSnapshotHelperSessionTouchCommand,
+  stopSessionAfterCommand,
+} from './snapshot-helper-session.ts';
 import {
   planAndroidAutomationHelper,
   androidAutomationHelperIdentity,
@@ -100,7 +100,10 @@ export async function runAndroidAutomationHelper(
   const signal = 'signal' in request ? request.signal : undefined;
   signal?.throwIfAborted();
   const deviceKey = getAndroidSnapshotHelperSessionDeviceKey(device);
-  const session = await getLiveAndroidSnapshotHelperSession(deviceKey);
+  const session = await getLiveAndroidSnapshotHelperSession(
+    deviceKey,
+    action === 'window-displays' ? request.deadline : undefined,
+  );
   if (!session?.commands.has(action)) return undefined;
   const plan = await prepareHelperCall(device, request, signal);
   if (!plan) return undefined;
@@ -116,7 +119,7 @@ export async function runAndroidAutomationHelper(
     return headers && decodeHelperAnswer(action, headers);
   } catch (error) {
     if (shouldRethrowHelperError(request, error)) throw error;
-    await stopAndroidSnapshotHelperSession(session);
+    await stopSessionAfterCommand(session, action);
     emitDiagnostic({
       level: 'warn',
       phase: `android_helper_${action}_fallback`,
@@ -146,7 +149,7 @@ function decodeHelperAnswer(
     case 'window-displays':
       return headers.windowDisplaysUnavailable === 'true'
         ? undefined
-        : decodeHelperPayload(headers, 'payloadBase64', false).toString('utf8');
+        : decodeHelperPayload(headers, 'payloadBase64', true).toString('utf8');
     case 'app':
       return headers.componentUnavailable === 'true'
         ? { kind: 'component-unavailable' }
@@ -163,7 +166,6 @@ async function prepareHelperCall(
   signal?: AbortSignal,
 ) {
   const deadline = request.action === 'window-displays' ? request.deadline : undefined;
-  if (deadline?.isExpired()) return undefined;
   const capMs =
     request.action === 'input' ? admitInputTimeoutMs() : ACTION_POLICY[request.action].timeoutMs;
   const { artifact } = await planAndroidAutomationHelper(
